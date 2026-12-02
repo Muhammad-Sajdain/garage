@@ -1,6 +1,7 @@
 const db = require('../../models');
 
 const Vehicle = db.Vehicle;
+const VehicleFolder = db.VehicleFolder;
 const InsuredVehicle = db.InsuredVehicle;
 const Customer = db.Customer;
 
@@ -70,33 +71,57 @@ const createVehicle = async (payload) => {
     ...(payload.insuranceDetails || {}),
   };
 
-  const createdVehicle = await Vehicle.create({
-    customer_id,
-    name,
-    make,
-    model,
-    variant,
-    year,
-    VIN,
-    license_plate: normalizeLicensePlate(license_plate),
-    insured,
-    created_by,
-    status,
-    is_deleted: 0,
-  });
+  const transaction = await db.sequelize.transaction();
+  let createdVehicle;
+  try {
+    const customer = await Customer.findOne({
+      where: { id: customer_id, is_deleted: 0 },
+      attributes: ['id', 'company_id'],
+      transaction,
+    });
+    if (!customer) throw new Error('Customer not found');
+    if (!customer.company_id) throw new Error('Customer must belong to a company to create a vehicle folder');
 
-  if (insured === 1 && insuranceDetails && (insuranceDetails.claim_number || insuranceDetails.claimNumber)) {
-    await InsuredVehicle.create({
+    createdVehicle = await Vehicle.create({
+      customer_id,
+      name,
+      make,
+      model,
+      variant,
+      year,
+      VIN,
+      license_plate: normalizeLicensePlate(license_plate),
+      insured,
+      created_by,
+      status,
+      is_deleted: 0,
+    }, { transaction });
+
+    await VehicleFolder.create({
+      company_id: customer.company_id,
       vehicle_id: createdVehicle.id,
-      insurance_number: insuranceDetails.insurance_number,
-      policy_number: insuranceDetails.policy_number,
-      expiry_date: insuranceDetails.expiry_date,
-      claim_number: insuranceDetails.claim_number || insuranceDetails.claimNumber,
-      insurance_company: insuranceDetails.insurance_company,
-      insurance_company_phone: insuranceDetails.insurance_company_phone,
       status: 1,
       is_deleted: 0,
-    });
+    }, { transaction });
+
+    if (insured === 1 && insuranceDetails && (insuranceDetails.claim_number || insuranceDetails.claimNumber)) {
+      await InsuredVehicle.create({
+        vehicle_id: createdVehicle.id,
+        insurance_number: insuranceDetails.insurance_number,
+        policy_number: insuranceDetails.policy_number,
+        expiry_date: insuranceDetails.expiry_date,
+        claim_number: insuranceDetails.claim_number || insuranceDetails.claimNumber,
+        insurance_company: insuranceDetails.insurance_company,
+        insurance_company_phone: insuranceDetails.insurance_company_phone,
+        status: 1,
+        is_deleted: 0,
+      }, { transaction });
+    }
+
+    await transaction.commit();
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
   }
 
   return getVehicleById(createdVehicle.id);

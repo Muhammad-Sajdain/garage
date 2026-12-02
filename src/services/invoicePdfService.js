@@ -110,23 +110,27 @@ async function generateDocumentPdfBuffer(payload, { title, numberLabel, noteKey,
 
   const isEnabled = payload.includeLineItems !== false;
   const pdfItems = payload.lineItems.length ? payload.lineItems : [{ type: 'service', description: '—', qty: 0, unitPrice: 0 }];
-  const columnStyles = payload.towingDetails
+  const isTowingPdf = payload.quantityLabel === 'Miles' || Boolean(payload.towingDetails);
+  const columnStyles = isTowingPdf
     ? { 0: { cellWidth: 70 }, 1: { cellWidth: 219 }, 2: { halign: 'right', cellWidth: 55 }, 3: { halign: 'right', cellWidth: 95 }, 4: { halign: 'right', cellWidth: 75 } }
-    : { 0: { cellWidth: 72 }, 1: { cellWidth: 250 }, 2: { halign: 'right', cellWidth: 42 }, 3: { halign: 'right', cellWidth: 82 }, 4: { halign: 'right', cellWidth: 82 } };
+    : { 0: { cellWidth: 58 }, 1: { cellWidth: 145 }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } };
   autoTable(doc, {
-    startY: y, head: [['Type', 'Description', payload.quantityLabel ?? 'Qty', payload.unitPriceLabel ?? 'Unit Price', 'Amount']],
-    body: pdfItems.map((item) => [item.type === 'service' ? 'Service' : 'Parts', safePdfText(item.description, '—'), isEnabled ? String(Number(item.qty || 0)) : '0', formatMoney(isEnabled ? item.unitPrice : 0), formatMoney(isEnabled ? Number(item.qty || 0) * Number(item.unitPrice || 0) : 0)]),
+    startY: y,
+    head: isTowingPdf ? [['Type', 'Description', payload.quantityLabel ?? 'Miles', payload.unitPriceLabel ?? 'Rate / Mile', 'Amount']] : [['Type', 'Description', 'Part Cost', 'Material Cost', 'Labour Charges', 'Amount']],
+    body: pdfItems.map((item) => isTowingPdf
+      ? [item.type, safePdfText(item.description, '—'), isEnabled ? String(Number(item.qty || 0)) : '0', formatMoney(isEnabled ? item.unitPrice : 0), formatMoney(isEnabled ? Number(item.qty || 0) * Number(item.unitPrice || 0) : 0)]
+      : [item.type, safePdfText(item.description, '—'), formatMoney(isEnabled ? Number(item.partCost ?? 0) : 0), formatMoney(isEnabled ? Number(item.materialCost ?? 0) : 0), formatMoney(isEnabled ? Number(item.labourCharges ?? 0) : 0), formatMoney(isEnabled ? Number(item.amount ?? 0) : 0)]),
     margin: { left: margin, right: margin }, theme: 'grid',
     styles: { font: 'helvetica', fontSize: 9, cellPadding: 7, textColor: dark, lineColor: BORDER, lineWidth: 0.5, valign: 'middle' },
     headStyles: { fillColor: BRAND_COLOR, textColor: 255, fontStyle: 'bold', halign: 'center' }, alternateRowStyles: { fillColor: [250, 251, 253] },
     columnStyles,
   });
   y = doc.lastAutoTable?.finalY ? doc.lastAutoTable.finalY + 18 : y + 18;
-  if (y + 172 > pageHeight - margin) { doc.addPage(); y = margin; }
+  if (y + 240 > pageHeight - margin) { doc.addPage(); y = margin; }
   const summaryWidth = 270; const summaryX = pageWidth - margin - summaryWidth;
   doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setCharSpace(1.1); doc.setTextColor(0, 0, 0); doc.text('SUMMARY', summaryX, y); doc.setCharSpace(0); doc.setLineWidth(1); doc.line(summaryX, y + 6, summaryX + summaryWidth, y + 6);
   let rowY = y + 24; doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
-  [['Subtotal', formatMoney(isEnabled ? payload.subtotal : 0)], [`Tax (${isEnabled ? payload.taxPercentage : 0}%)`, formatMoney(isEnabled ? payload.taxAmount : 0)], [`Discount (${isEnabled ? payload.discountPercentage : 0}%)`, formatMoney(isEnabled ? payload.discountAmount : 0)]].forEach(([label, value]) => { doc.text(label, summaryX, rowY); doc.text(value, summaryX + summaryWidth, rowY, { align: 'right' }); rowY += 20; });
+  [['Total Part Cost', formatMoney(isEnabled ? payload.totalPartCost ?? 0 : 0)], ['Total Material Cost', formatMoney(isEnabled ? payload.totalMaterialCost ?? 0 : 0)], ['Total Labour Charges', formatMoney(isEnabled ? payload.totalLabourCharges ?? 0 : 0)], ['Subtotal', formatMoney(isEnabled ? payload.subtotal : 0)], [`Tax (${isEnabled ? payload.taxPercentage : 0}%)`, formatMoney(isEnabled ? payload.taxAmount : 0)], [`Discount (${isEnabled ? payload.discountPercentage : 0}%)`, formatMoney(isEnabled ? payload.discountAmount : 0)]].forEach(([label, value]) => { doc.text(label, summaryX, rowY); doc.text(value, summaryX + summaryWidth, rowY, { align: 'right' }); rowY += 20; });
   doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setDrawColor(0, 0, 0); doc.line(summaryX, rowY - 2, summaryX + summaryWidth, rowY - 2); doc.text('Total', summaryX, rowY + 16); doc.text(`$${formatMoney(isEnabled ? payload.total : 0)}`, summaryX + summaryWidth, rowY + 16, { align: 'right' });
   y = rowY + 30;
   if (!payload.towingDetails && payload[noteKey]?.trim()) { if (y + 52 > pageHeight - margin) { doc.addPage(); y = margin; } doc.setTextColor(0, 0, 0); doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setCharSpace(1.1); doc.text('NOTE', margin, y); doc.setCharSpace(0); doc.setFont('helvetica', 'normal'); doc.setFontSize(10); const noteLines = doc.splitTextToSize(safePdfText(payload[noteKey]), contentWidth); doc.text(noteLines, margin, y + 14); }
@@ -138,9 +142,80 @@ const generateInvoicePdfBuffer = (payload) => generateDocumentPdfBuffer(
   { title: payload.documentTitle ?? 'INVOICE', numberLabel: 'Invoice', noteKey: 'notes', invoiceMeta: true },
 );
 
-const generateQuotationPdfBuffer = (payload) => generateDocumentPdfBuffer(
-  { ...payload, documentNumber: payload.quotationNumber },
-  { title: 'QUOTATION', numberLabel: 'Quotation', noteKey: 'note' },
-);
+// Keep the quotation attachment in sync with the PDF generated by the
+// quotations listing (which has separate part/material/labour columns).
+const generateQuotationPdfBuffer = async (payload) => {
+  const doc = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = PDF_MARGIN;
+  const contentWidth = pageWidth - margin * 2;
+  const dark = [0, 0, 0];
+  const companyName = payload.companyName?.trim() || 'Company';
+  const logoDataUrl = await resolveImageDataUrl(payload.companyLogoUrl);
+  let y = margin;
+
+  doc.setFont('helvetica', 'normal'); doc.setTextColor(...dark);
+  if (logoDataUrl) doc.addImage(logoDataUrl, 'PNG', margin, y, 60, 60, undefined, 'FAST');
+  else {
+    doc.setDrawColor(0, 0, 0); doc.setLineWidth(1); doc.circle(margin + 30, y + 30, 28, 'S');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.text(createLogoFallback(companyName), margin + 30, y + 36, { align: 'center' });
+  }
+  const textStartX = margin + 78;
+  doc.setTextColor(0, 0, 0); doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.text(companyName, textStartX, y + 20);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+  [
+    `Email: ${safePdfText(payload.companyEmail)}  |  Phone: ${safePdfText(payload.companyPhone)}`,
+    `Address: ${safePdfText(payload.companyAddress)}  |  Reg No: ${safePdfText(payload.companyRegNo)}`,
+  ].forEach((line, index) => doc.text(line, textStartX, y + 38 + index * 13));
+  const metaX = pageWidth - margin - 180;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(24); doc.setCharSpace(1.4); doc.text('QUOTATION', metaX + 180, y + 18, { align: 'right' });
+  doc.setCharSpace(0); doc.setFontSize(10); doc.setFont('helvetica', 'normal');
+  doc.text(`Quotation # ${safePdfText(payload.quotationNumber)}`, metaX + 180, y + 38, { align: 'right' });
+  doc.text(`Date: ${safePdfText(payload.creationDate)}`, metaX + 180, y + 54, { align: 'right' });
+  doc.setDrawColor(0, 0, 0); doc.setLineWidth(1); doc.line(margin, y + 72, pageWidth - margin, y + 72); y += 92;
+
+  const leftX = margin; const rightX = margin + contentWidth / 2 + 10; const colWidth = contentWidth / 2 - 10;
+  const drawSection = (x, title, lines) => {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setCharSpace(1.2); doc.text(title.toUpperCase(), x, y); doc.setCharSpace(0);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(11);
+    lines.forEach((line, index) => doc.text(doc.splitTextToSize(safePdfText(line), colWidth), x, y + 18 + index * 15));
+  };
+  drawSection(leftX, 'Customer Detail', [`Name: ${safePdfText(payload.customerName)}`, `Email: ${safePdfText(payload.customerEmail)}`, `Phone: ${safePdfText(payload.customerPhone)}`, `Address: ${safePdfText(payload.customerAddress)}`]);
+  drawSection(rightX, 'Vehicle Detail', [`Make: ${safePdfText(payload.vehicleMake)}`, `Model: ${safePdfText(payload.vehicleModel)}`, `Year: ${safePdfText(payload.vehicleYear)}`, `VIN: ${safePdfText(payload.vin)}`, `License Plate: ${safePdfText(payload.licensePlate)}`]);
+  y += 18 + 5 * 15 + 10; doc.setLineWidth(0.8); doc.line(margin, y, pageWidth - margin, y); y += 18;
+
+  const enabled = payload.includeLineItems !== false;
+  autoTable(doc, {
+    startY: y,
+    head: [['Type', 'Description', 'Part Cost', 'Material Cost', 'Labour Charges', 'Amount']],
+    body: (payload.lineItems ?? []).map((item) => [item.type, safePdfText(item.description), formatMoney(enabled ? Number(item.partCost ?? 0) : 0), formatMoney(enabled ? Number(item.materialCost ?? 0) : 0), formatMoney(enabled ? Number(item.labourCharges ?? 0) : 0), formatMoney(enabled ? Number(item.amount ?? 0) : 0)]),
+    margin: { left: margin, right: margin }, theme: 'grid',
+    styles: { font: 'helvetica', fontSize: 9, cellPadding: 7, textColor: dark, lineColor: BORDER, lineWidth: 0.5, valign: 'middle' },
+    headStyles: { fillColor: BRAND_COLOR, textColor: 255, fontStyle: 'bold', halign: 'center' }, alternateRowStyles: { fillColor: [250, 251, 253] },
+    columnStyles: { 0: { cellWidth: 58 }, 1: { cellWidth: 145 }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
+  });
+  y = doc.lastAutoTable?.finalY ? doc.lastAutoTable.finalY + 18 : y + 18;
+  if (y + 240 > pageHeight - margin) { doc.addPage(); y = margin; }
+  const summaryWidth = 270; const summaryX = pageWidth - margin - summaryWidth;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setCharSpace(1.1); doc.text('SUMMARY', summaryX, y); doc.setCharSpace(0); doc.setLineWidth(1); doc.line(summaryX, y + 6, summaryX + summaryWidth, y + 6);
+  const summaryRows = [
+    ['Total Part Cost', formatMoney(enabled ? payload.totalPartCost : 0)], ['Total Material Cost', formatMoney(enabled ? payload.totalMaterialCost : 0)],
+    ['Total Labour Charges', formatMoney(enabled ? payload.totalLabourCharges : 0)], ['Subtotal', formatMoney(enabled ? payload.subtotal : 0)],
+    [`Tax (${enabled ? payload.taxPercentage : 0}%)`, formatMoney(enabled ? payload.taxAmount : 0)],
+    [`Discount (${enabled ? payload.discountPercentage : 0}%)`, formatMoney(enabled ? payload.discountAmount : 0)],
+  ];
+  let rowY = y + 24; doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+  summaryRows.forEach(([label, value]) => { doc.text(label, summaryX, rowY); doc.text(value, summaryX + summaryWidth, rowY, { align: 'right' }); rowY += 20; });
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setDrawColor(0, 0, 0); doc.line(summaryX, rowY - 2, summaryX + summaryWidth, rowY - 2);
+  doc.text('Total', summaryX, rowY + 16); doc.text(`$${formatMoney(enabled ? payload.total : 0)}`, summaryX + summaryWidth, rowY + 16, { align: 'right' });
+  y = rowY + 30;
+  if (payload.note?.trim()) {
+    if (y + 52 > pageHeight - margin) { doc.addPage(); y = margin; }
+    doc.setTextColor(0, 0, 0); doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setCharSpace(1.1); doc.text('NOTE', margin, y); doc.setCharSpace(0);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.text(doc.splitTextToSize(safePdfText(payload.note), contentWidth), margin, y + 14);
+  }
+  return Buffer.from(doc.output('arraybuffer'));
+};
 
 module.exports = { generateInvoicePdfBuffer, generateQuotationPdfBuffer };

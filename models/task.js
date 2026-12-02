@@ -3,7 +3,7 @@
 module.exports = (sequelize, DataTypes) => {
   const Task = sequelize.define('Task', {
     task_card_id: { type: DataTypes.INTEGER, allowNull: false },
-    type: { type: DataTypes.ENUM('service', 'parts'), allowNull: false },
+    type: { type: DataTypes.ENUM('Replace', 'Repair'), allowNull: false },
     description: { type: DataTypes.TEXT, allowNull: true },
     qty: { type: DataTypes.INTEGER, allowNull: false },
     task_status: { type: DataTypes.ENUM('pending', 'Inprogress', 'compeleted', 'cancelled'), allowNull: false, defaultValue: 'pending' },

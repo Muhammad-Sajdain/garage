@@ -60,7 +60,7 @@ const listInvoices = async (filters = {}) => {
 
 // Create invoice with nested details
 const createInvoice = async (payload) => {
-  const { company_id, task_card_id, task_id, invoice_number, invoice_status = 'draft', payment_status = 'pending', subtotal, discount, discount_percentage, tax_amount, tax_percentage, total, creation_date, created_by, updated_by = null, is_deleted = 0, details = [] } = payload;
+  const { company_id, task_card_id, task_id, invoice_number, invoice_status = 'draft', payment_status = 'pending', subtotal, total_part_cost = 0, total_material_cost = 0, total_labour_charges = 0, discount, discount_percentage, tax_amount, tax_percentage, total, creation_date, created_by, updated_by = null, is_deleted = 0, details = [] } = payload;
   const taskCardId = task_id ?? task_card_id;
 
   const invoice = await Invoice.create({
@@ -70,6 +70,9 @@ const createInvoice = async (payload) => {
     invoice_status,
     payment_status,
     subtotal,
+    total_part_cost,
+    total_material_cost,
+    total_labour_charges,
     discount,
     discount_percentage,
     tax_amount,
@@ -87,6 +90,9 @@ const createInvoice = async (payload) => {
       invoice_id: invoice.id,
       type: d.type,
       description: d.description,
+      part_cost: d.part_cost ?? 0,
+      material_cost: d.material_cost ?? 0,
+      labour_charges: d.labour_charges ?? 0,
       qty: d.qty,
       unit_price: d.unit_price,
       discount: d.discount,
